@@ -48,31 +48,19 @@ using namespace std::chrono;
 extern "C" {
 #include <stdlib.h>
 #include <unistd.h>
-#include <signal.h>
 }
 
 // TODO: Replace _exit() with return again when https://github.com/jtv/libpqxx/issues/1007 is properly fixed
 
-/* make the cerr logger globally accessible so we can emit one last
-   report on SIGINT */
 cerr_logger *global_cerr_logger;
 json_logger *global_json_logger;
-
-extern "C" void log_handler(int)
-{
-  if (global_cerr_logger)
-    global_cerr_logger->report();
-  if (global_json_logger)
-    global_json_logger->report();
-  _exit(1);
-}
 
 int main(int argc, char *argv[])
 {
   cerr << PACKAGE_NAME " " GITREV << endl;
 
   map<string,string> options;
-  regex optregex("--(help|log-to|verbose|use-cluster|target|sqlite|monetdb|version|dump-all-graphs|dump-all-queries|seed|dry-run|max-queries|rng-state|exclude-catalog|explain-only|max-joins|log-json|dump-state|read-state)(?:=((?:.|\n)*))?");
+  regex optregex("--(help|log-to|verbose|use-cluster|target|sqlite|monetdb|version|dump-all-graphs|dump-all-queries|seed|dry-run|max-queries|max-runtime|rng-state|exclude-catalog|explain-only|max-joins|log-json|dump-state|read-state)(?:=((?:.|\n)*))?");
   
   for(char **opt = argv+1 ;opt < argv+argc; opt++) {
     smatch match;
@@ -105,6 +93,7 @@ int main(int argc, char *argv[])
       "    --exclude-catalog    don't generate queries using catalog relations" << endl <<
       "    --explain-only       only run EXPLAIN queries" << endl <<
       "    --max-queries=long   terminate after generating this many queries" << endl <<
+      "    --max-runtime=long   terminate after running for this many seconds" << endl <<
       "    --max-joins=long     max number of joins (1 by default)" << endl <<
       "    --rng-state=string   deserialize dumped rng state" << endl <<
       "    --use-cluster=string use a specified compute cluster" << endl <<
@@ -150,16 +139,12 @@ int main(int argc, char *argv[])
 	auto l = make_shared<cerr_logger>();
 	global_cerr_logger = &*l;
 	loggers.push_back(l);
-	signal(SIGINT, log_handler);
-	signal(SIGTERM, log_handler);
       }
 
       if (options.count("log-json")) {
 	auto l = make_shared<json_logger>();
 	global_json_logger = &*l;
 	loggers.push_back(l);
-	signal(SIGINT, log_handler);
-	signal(SIGTERM, log_handler);
       }
 
       if (options.count("dump-all-graphs"))
@@ -186,6 +171,10 @@ int main(int argc, char *argv[])
       long max_joins = 1;
       if (options.count("max-joins"))
         max_joins = stol(options["max-joins"]);
+
+      auto deadline = steady_clock::time_point::max();
+      if (options.count("max-runtime"))
+        deadline = steady_clock::now() + seconds(stol(options["max-runtime"]));
 
       if (options.count("dry-run")) {
         assert(options.count("max-queries"));
@@ -235,8 +224,9 @@ int main(int argc, char *argv[])
 	try {
             while (1) { /* Main loop */
 
-	    if (options.count("max-queries")
-		&& (++queries_generated > stol(options["max-queries"]))) {
+	    if ((options.count("max-queries")
+		 && (++queries_generated > stol(options["max-queries"])))
+		|| steady_clock::now() >= deadline) {
 	      if (global_cerr_logger)
 		global_cerr_logger->report();
 	      if (global_json_logger)
