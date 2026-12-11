@@ -428,6 +428,7 @@ schema_pqxx::schema_pqxx(std::string &conninfo, bool no_catalog, bool dump_state
       "AND mz_functions.name <> 'pretty_sql' " // Expected a keyword at the beginning of a statement, found ...
       "AND mz_functions.name <> 'redact_sql' " // Expected a keyword at the beginning of a statement, found ...
       "AND mz_functions.name <> 'map_build' " // map_build(text list) does not exist
+      "AND mz_functions.name <> 'mz_webhook_url' " // random strings are almost never a valid host: invalid webhook host
       "AND mz_functions.name <> 'parse_catalog_privileges' " // TODO: Reenable when fixed https://github.com/MaterializeInc/database-issues/issues/11261
       "AND NOT (" + procedure_is_aggregate + " or " + procedure_is_window + ") ");
 
